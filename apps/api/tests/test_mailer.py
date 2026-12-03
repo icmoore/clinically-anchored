@@ -35,6 +35,7 @@ def ses(monkeypatch):
     monkeypatch.setattr(mailer.boto3, "client", fake_client)
     mailer._client.cache_clear()
     settings = get_settings()
+    monkeypatch.setattr(settings, "app_env", "")  # whatever a local .env says
     monkeypatch.setattr(settings, "ses_from_address", "no-reply@clinic.example.org")
     monkeypatch.setattr(settings, "ses_from_name", "Lakeview Surgical")
     monkeypatch.setattr(settings, "ses_configuration_set", "")
@@ -255,6 +256,56 @@ def test_a_normal_clinic_never_stores_a_rendered_email(ses, db):
     assert all(not r.get("rendered_text") for r in outbox(db))
 
 
+# --- the staging subject prefix ----------------------------------------------------
+
+
+def subjects(ses):
+    return [s["Content"]["Simple"]["Subject"]["Data"] for s in ses.sent]
+
+
+def test_staging_prefixes_the_subject_of_every_real_email(ses, db, monkeypatch):
+    monkeypatch.setattr(get_settings(), "app_env", "staging")
+    send(db, template="invite")
+    send(db, template="sign_in_code")
+    assert subjects(ses) == [
+        "[STAGING] Lakeview Surgical: you are invited to sign in",
+        "[STAGING] Your Lakeview Surgical sign-in code",
+    ]
+
+
+@pytest.mark.parametrize("app_env", ["production", ""])
+def test_outside_staging_subjects_are_unchanged(ses, db, monkeypatch, app_env):
+    monkeypatch.setattr(get_settings(), "app_env", app_env)
+    send(db, template="invite")
+    send(db, template="sign_in_code")
+    assert subjects(ses) == [
+        "Lakeview Surgical: you are invited to sign in",
+        "Your Lakeview Surgical sign-in code",
+    ]
+
+
+def test_a_subject_that_already_has_the_prefix_is_not_prefixed_again(ses, db, monkeypatch):
+    monkeypatch.setattr(get_settings(), "app_env", "staging")
+    db.tables["clinics"][0]["name"] = "[STAGING] Lakeview"  # the invite subject starts with it
+    send(db, template="invite")
+    assert subjects(ses) == ["[STAGING] Lakeview: you are invited to sign in"]
+
+
+def test_a_demo_inbox_copy_is_not_prefixed(ses, db, monkeypatch):
+    monkeypatch.setattr(get_settings(), "app_env", "staging")
+    db.tables["clinics"][0]["is_demo"] = True
+    send(db, template="invite")
+    assert outbox(db)[0]["rendered_subject"] == "Lakeview Surgical: you are invited to sign in"
+    assert ses.sent == []
+
+
+def test_a_refused_row_sends_and_stores_no_subject_on_staging(ses, db, monkeypatch):
+    monkeypatch.setattr(get_settings(), "app_env", "staging")
+    assert send(db, to="pat@example.com")["status"] == "refused"
+    assert ses.sent == []
+    assert "STAGING" not in repr(outbox(db))
+
+
 # --- the smoke-test command --------------------------------------------------------
 
 
@@ -263,6 +314,14 @@ def test_the_smoke_test_sends_one_test_invite_and_touches_no_database(ses, capsy
     assert "ses-msg-1" in capsys.readouterr().out
     subject = ses.sent[0]["Content"]["Simple"]["Subject"]["Data"]
     assert subject.startswith("[TEST]")
+
+
+def test_the_smoke_test_on_staging_is_marked_test_only(ses, monkeypatch, capsys):
+    monkeypatch.setattr(get_settings(), "app_env", "staging")
+    assert mailer.main(["--to", "me@mail.org"]) == 0
+    assert mailer.main(["--to", "me@mail.org", "--dry-run"]) == 0
+    assert subjects(ses) == ["[TEST] SES test: you are invited to sign in"]
+    assert "STAGING" not in capsys.readouterr().out
 
 
 def test_the_smoke_test_refuses_reserved_domains_and_supports_a_dry_run(ses, capsys):

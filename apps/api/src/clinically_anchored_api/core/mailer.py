@@ -14,6 +14,8 @@ What every send does, and nothing more:
   * refuses to send real email to reserved test domains (example.com/.org/.net, *.test,
     *.invalid, *.example), in any clinic: the row is 'refused'. A demo clinic is not affected,
     since it sends nothing;
+  * on staging (APP_ENV=staging) starts every real email's subject with "[STAGING] ", so it can't
+    be taken for the real thing. Demo-inbox copies and the "[TEST]" smoke test are left as they are;
   * never raises for a delivery problem. It returns the outbox row and the caller reads `status`.
     A database error does raise: no row means we cannot say what happened.
 
@@ -28,6 +30,7 @@ import argparse
 import logging
 import re
 import sys
+from dataclasses import replace
 from datetime import UTC, datetime
 from email.utils import formataddr
 from functools import lru_cache
@@ -44,6 +47,7 @@ from clinically_anchored_api.core.email_templates import RenderedEmail
 logger = logging.getLogger(__name__)
 
 DEFAULT_SES_REGION = "ca-central-1"
+STAGING_PREFIX = "[STAGING] "
 
 # Domains that never reach a person (RFC 2606 / 6761). example.com and friends include their
 # subdomains.
@@ -130,6 +134,13 @@ def _from_header() -> str | None:
     if settings.ses_from_name:
         return formataddr((settings.ses_from_name, settings.ses_from_address), charset="utf-8")
     return settings.ses_from_address
+
+
+def _labelled_for_environment(email: RenderedEmail) -> RenderedEmail:
+    """On staging, the subject starts with STAGING_PREFIX (once). Anywhere else, unchanged."""
+    if get_settings().app_env != "staging" or email.subject.startswith(STAGING_PREFIX):
+        return email
+    return replace(email, subject=STAGING_PREFIX + email.subject)
 
 
 def deliver(to: str, email: RenderedEmail) -> str:
@@ -236,7 +247,7 @@ def send_email(
 
     row = _insert(supabase, {**base, "status": "queued"})
     try:
-        message_id = deliver(to, email)
+        message_id = deliver(to, _labelled_for_environment(email))
     except Exception as exc:  # SES, botocore, or a missing sender: the row says which
         error = _error_code(exc)
         logger.warning("email %s (%s) failed: %s", row["id"], template, error)

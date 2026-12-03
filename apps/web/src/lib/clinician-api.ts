@@ -368,6 +368,8 @@ export type AccountStatus = "none" | "invited" | "active" | "locked" | "off";
 export interface InviteEmail {
   status: "sent" | "failed" | "demo" | "refused" | "queued";
   at: string;
+  /** Why it failed or was refused: a short code only. Null otherwise. */
+  error_code: string | null;
 }
 export interface FallbackLinkInfo {
   issued_at: string;

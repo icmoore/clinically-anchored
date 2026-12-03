@@ -15,6 +15,7 @@ import {
   turnOffAccess,
 } from "@/lib/clinician-api";
 import { clock } from "@/lib/format";
+import { inviteLineText } from "@/lib/invite-line";
 import { usePolling } from "@/lib/use-polling";
 import { danger, primary, secondary } from "./buttons";
 import { Section } from "./section";
@@ -255,16 +256,12 @@ function StatusLine({ account }: { account: Account }) {
 }
 
 function InviteLine({ invite }: { invite: NonNullable<Account["last_invite_email"]> }) {
-  const when = clock(invite.at);
-  const text: Record<typeof invite.status, string> = {
-    sent: `Invite email sent ${when}.`,
-    demo: `Demo clinic: the invite was saved in the Demo inbox, not sent (${when}).`,
-    failed: `The invite email could not be sent (${when}). Try Resend.`,
-    refused: `The invite was not sent: that address cannot receive email (${when}).`,
-    queued: `Sending the invite email (${when})...`,
-  };
   const bad = invite.status === "failed" || invite.status === "refused";
-  return <p className={`mt-1 text-xs ${bad ? "text-flag-text" : "text-muted"}`}>{text[invite.status]}</p>;
+  return (
+    <p className={`mt-1 text-xs ${bad ? "text-flag-text" : "text-muted"}`}>
+      {inviteLineText(invite, clock(invite.at))}
+    </p>
+  );
 }
 
 /** The address the invite and the sign-in codes go to. It cannot change while the account is

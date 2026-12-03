@@ -426,6 +426,9 @@ class PatientEmailIn(BaseModel):
 class InviteEmailOut(BaseModel):
     status: str  # the outbox status of the latest invite email
     at: str
+    # Why it failed or was refused: the outbox's short code ('ses_not_configured',
+    # 'MessageRejected'...). Never a provider message, an address or a body.
+    error_code: str | None = None
 
 
 class FallbackLinkInfo(BaseModel):
