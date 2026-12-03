@@ -75,7 +75,8 @@ Run a SQL block by pasting it into `psql "$DATABASE_URL" -X`. Each block starts 
    named `clinically-anchored-staging`. Put the database password in your password manager.
 2. **Turn sign-ups off.** Authentication -> Sign In / Providers -> turn off **Allow new users to sign
    up** (the dashboard moves things around; the setting is that one). Clinicians are created by hand,
-   and patients by the api, never by self-sign-up.
+   and patients by the api, never by self-sign-up. Then set the
+   [patient sign-in settings](#patient-sign-in-settings).
 3. **Apply the migrations.** The staging project's ref is already in `scripts/lib/environments.sh`.
    Check that the pooler host there (`env_pooler_host`) is exactly the host the dashboard shows under
    Connect -> Session pooler (older projects use `aws-0-...`, newer ones `aws-1-...`). Then, from the
@@ -177,6 +178,23 @@ Run a SQL block by pasting it into `psql "$DATABASE_URL" -X`. Each block starts 
    recorded as failed (`ses_not_configured`) and nothing leaves. The dashboard's "invite user" and
    "reset password" buttons: don't use them on staging; create clinicians with Auto Confirm.
 
+### Patient sign-in settings
+
+Supabase keeps these per project, and no migration or script sets them: set them by hand in **each**
+project, staging and production.
+
+| Where in the dashboard | Setting | Value |
+|---|---|---|
+| Authentication -> Sign In / Providers -> Email | **Email OTP Length** | `6` |
+| Authentication -> Sign In / Providers -> Email | **Email OTP Expiration** | `600` (seconds) |
+| Authentication -> Rate Limits | **Rate limit for token verifications** | about `300` per 5 minutes |
+
+Supabase makes the sign-in code, so it decides how many digits it has, and the api accepts exactly
+six: with any other length every code is refused. The api also enforces the 10 minutes itself. The
+rate limit is raised because the api checks every patient's code from one server address, so the
+default (30 per 5 minutes) is shared by all of them. More:
+[api/patient-accounts.md](api/patient-accounts.md).
+
 ## Deploying staging
 
 Once the staging Supabase project exists (above), give `develop` somewhere to run. You create all of
@@ -235,7 +253,8 @@ still verify.
    It must differ from production's: each project has its own.
 2. Authentication -> URL Configuration: Site URL `https://staging.clinicallyanchored.ai`; redirect URLs
    `https://staging.clinicallyanchored.ai/**` (add `http://localhost:3000/**` for local work).
-3. Sign-ups stay off (step 2 above).
+3. Sign-ups stay off (step 2 above), and the
+   [patient sign-in settings](#patient-sign-in-settings) are set.
 
 ### C. Vercel: Preview variables and the staging domain
 
@@ -286,6 +305,9 @@ Vercel preview URL: its calls to the staging api must not fail CORS. `scripts/re
   and branch of the row you click, so check the row says Source `develop` and the commit you want.
   (Redeploying an old `main` row builds old code with no `staging` domain.) The safest way to
   rebuild `develop` is to merge a commit into it.
+- **"That code did not work" for a patient's brand-new sign-in code.** Count its digits. If there
+  are not six (we got eight), set **Email OTP Length** to `6`
+  ([patient sign-in settings](#patient-sign-in-settings)), wait a minute and ask for a new code.
 - **"Your account isn't linked to a clinic yet"** after signing in: the user has no `clinic_members`
   row. Run the SQL in [Adding a clinician](#adding-a-clinician) against the staging project.
 - **The Supabase CLI may not install.** Homebrew can refuse when the Xcode Command Line Tools are old
@@ -494,6 +516,9 @@ first appears within a day). Point-in-time recovery is a separate paid add-on: d
 data warrants it before real patients, and note the decision here.
 
 ### i. Smoke test with one throwaway patient
+
+First check the production project's [patient sign-in settings](#patient-sign-in-settings). The
+smoke test below sends no invite, so it would not notice a wrong one.
 
 At `https://clinicallyanchored.ai`, sign in as a clinician, and add a patient named exactly
 **`TEST – do not treat`** with a surgery date and procedure. Check the dashboard shows it. Don't invite
