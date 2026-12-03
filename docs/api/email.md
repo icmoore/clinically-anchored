@@ -8,6 +8,9 @@ clinic, patient, status, SES message id, timestamps. The outbox does not keep th
 a sign-in code, with one exception: a **demo clinic** sends nothing and keeps the rendered email so
 the owner can read it on the Demo inbox page.
 
+On **staging** (`APP_ENV=staging`) the subject of every real email starts with `[STAGING] `. Demo
+inbox copies and the `[TEST]` smoke test are not changed, and production subjects never are.
+
 All wording is in `core/email_templates.py` (placeholder wording). It contains the clinic's name and
 office phone and nothing clinical. Both emails end with "New to this? Read the patient guide:" and a
 link to the web app's public `/guide` page (built from `WEB_BASE_URL`, like the invite's sign-in link);
@@ -63,7 +66,7 @@ right on every page: SES identities are per region).
    `TODO(surgeon)`); change both together. Moving to the app's own domain: [../domain-switch.md](../domain-switch.md).
 
    Until `SES_FROM_ADDRESS` is set a send is recorded as `failed` with error `ses_not_configured`;
-   the service still boots.
+   the service still boots, and the patient card says email isn't set up in this environment.
 5. **Check it works** (sends one `[TEST]` invite; touches no database). From `apps/api`, with the
    Railway variables loaded:
 

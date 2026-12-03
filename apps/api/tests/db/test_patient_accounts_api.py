@@ -15,6 +15,7 @@ from psycopg.types.json import Jsonb
 from clinically_anchored_api.core import audit, gotrue, legal, patient_auth, reconcile
 from clinically_anchored_api.core import clock as clock_module
 from clinically_anchored_api.core.audit import AuditWriteError
+from clinically_anchored_api.core.config import get_settings
 from tests.db.accounts_env import Env, accept_body
 from tests.db.conftest import check_in, clinician_msg, patient_msg
 
@@ -554,6 +555,14 @@ def test_inviting_creates_a_patient_user_and_mails_the_invite(env):
     assert not re.search(r"\b\d{6}\b", mail.replace("905-555-0100", ""))  # an invite has no code
     a = env.account(pid)
     assert str(a["invited_by"]) == env.w.user_a and a["invited_at"]
+
+
+def test_a_failed_invite_says_why_by_code_only(env, monkeypatch):
+    monkeypatch.setattr(get_settings(), "ses_from_address", "")
+    pid = env.add_patient()
+    invite = env.act(pid, "invite").json()["last_invite_email"]
+    assert set(invite) == {"status", "at", "error_code"}
+    assert (invite["status"], invite["error_code"]) == ("failed", "ses_not_configured")
 
 
 def test_the_invite_needs_an_email_and_cannot_be_sent_twice(env):

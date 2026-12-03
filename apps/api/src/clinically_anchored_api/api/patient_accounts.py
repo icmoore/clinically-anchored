@@ -84,7 +84,7 @@ def _out(supabase, patient: dict, account: dict | None) -> AccountOut:
     if account is None:
         return AccountOut(status="none", email=patient["email"])
     invite = (
-        supabase.table("email_outbox").select("status, created_at")
+        supabase.table("email_outbox").select("status, created_at, error")
         .eq("clinic_id", account["clinic_id"]).eq("patient_id", account["patient_id"])
         .eq("template", INVITE).order("created_at", desc=True).limit(1).execute().data
     )
@@ -102,7 +102,11 @@ def _out(supabase, patient: dict, account: dict | None) -> AccountOut:
         locked_at=account["locked_at"],
         last_sign_in_at=account["last_sign_in_at"],
         last_invite_email=(
-            InviteEmailOut(status=invite[0]["status"], at=invite[0]["created_at"])
+            InviteEmailOut(
+                status=invite[0]["status"],
+                at=invite[0]["created_at"],
+                error_code=invite[0].get("error"),
+            )
             if invite else None
         ),
         fallback_link=FallbackLinkInfo(**link[0]) if link else None,
