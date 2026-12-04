@@ -561,7 +561,7 @@ def test_a_failed_invite_says_why_by_code_only(env, monkeypatch):
     monkeypatch.setattr(get_settings(), "ses_from_address", "")
     pid = env.add_patient()
     invite = env.act(pid, "invite").json()["last_invite_email"]
-    assert set(invite) == {"status", "at", "error_code"}
+    assert set(invite) == {"status", "at", "error_code", "delivery", "delivery_at"}
     assert (invite["status"], invite["error_code"]) == ("failed", "ses_not_configured")
 
 

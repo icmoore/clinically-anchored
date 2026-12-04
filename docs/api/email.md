@@ -8,6 +8,9 @@ clinic, patient, status, SES message id, timestamps. The outbox does not keep th
 a sign-in code, with one exception: a **demo clinic** sends nothing and keeps the rendered email so
 the owner can read it on the Demo inbox page.
 
+`sent` means only that SES accepted the email. What happened next (delivered, bounced, marked as
+spam) is recorded once [delivery reports](#delivery-bounces-and-complaints) are set up.
+
 On **staging** (`APP_ENV=staging`) the subject of every real email starts with `[STAGING] `. Demo
 inbox copies and the `[TEST]` smoke test are not changed, and production subjects never are.
 
@@ -51,15 +54,15 @@ right on every page: SES identities are per region).
    }
    ```
 
-   If you later add an SES configuration set, add its ARN to `Resource` too. If a send in the
-   sandbox is denied, add the recipient identity's ARN as well.
+   With a configuration set ([delivery reports](#delivery-bounces-and-complaints)), its ARN must be in
+   `Resource` too. If a send in the sandbox is denied, add the recipient identity's ARN as well.
 4. **Set the env vars on Railway** (the api service):
 
    | Variable | Value |
    |---|---|
    | `SES_FROM_ADDRESS` | the verified sender: `no-reply@clinicallyanchored.ai` (required to send) |
    | `SES_FROM_NAME` | optional display name, e.g. `Your Surgeon's Office` |
-   | `SES_CONFIGURATION_SET` | optional; leave unset for now |
+   | `SES_CONFIGURATION_SET`, `SES_EVENTS_TOPIC_ARN` | delivery reports: set them as [below](#delivery-bounces-and-complaints), in that section's order |
    | `WEB_BASE_URL` | the web app's address, `https://clinicallyanchored.ai` (also used by patient links); the invite points at `<it>/sign-in` |
 
    The address is also written in the patient guide (`apps/web/src/lib/guide-strings.ts`, marked
@@ -82,9 +85,96 @@ right on every page: SES identities are per region).
 The sandbox cannot send to patients. When you are ready: SES -> Account dashboard -> **Request
 production access**. Choose *Transactional*, give the website URL, and describe the use: sign-in
 codes and invitations only, no marketing, one email per request, no clinical content. AWS also asks
-how you handle bounces and complaints: say you will add a configuration set with an SNS event
-destination before sending to real patients (not built yet). AWS usually answers within a day.
+how you handle bounces and complaints: a configuration set publishes them through SNS to the app,
+which shows a bounced or complained invite on the patient's card
+([below](#delivery-bounces-and-complaints); set it up before sending to real patients). AWS usually
+answers within a day.
 While the request is pending, keep using verified test addresses.
+
+## Delivery, bounces and complaints
+
+SES configuration set -> SNS topic -> `POST <api>/webhooks/ses-events` -> `email_delivery_events`
+(migration 22) -> the patient card.
+
+**What the card says** about the newest invite, while the patient has not finished signing in:
+
+| SES reported | The card |
+|---|---|
+| nothing (yet) | "Invite email sent ..." |
+| delivery | "Invite email delivered ... If they can't find it, ask them to check spam." |
+| permanent bounce | "The invite email bounced ...: that address didn't accept it. Check the address, then Resend." |
+| other bounce | "The invite email couldn't be delivered ... Try Resend later." |
+| complaint | "The invite was delivered but marked as spam ... Contact the patient another way." |
+
+With several reports for one email: complaint, then permanent bounce, then delivery, then other bounce.
+
+- **Delivered means the receiving mail server accepted it**, not that it reached the inbox. A spam
+  folder cannot be seen from here, and some providers (Gmail among them) don't report complaints
+  email by email.
+- Reports are kept for sign-in codes too; no screen shows those yet. Query them with
+  `email_delivery_events.provider_message_id = email_outbox.provider_message_id`.
+- Only email sent **with the configuration set** is reported. Nothing is filled in for earlier sends.
+- After a permanent bounce SES may put the address on the account's **suppression list**, and later
+  sends to it bounce at once. If the address was right after all, remove it: SES -> Suppression list.
+
+**What is kept:** SES's message id, the outcome, its time, and SES's bounce type and subtype or
+complaint type. An SNS notification also contains the recipient's address, the subject, headers and
+a bounce's diagnostic text; the api stores and logs none of them. The topic is in the same region as
+SES.
+
+**The endpoint** needs no sign-in. It accepts a request only if it names the topic in
+`SES_EVENTS_TOPIC_ARN` and carries SNS's signature, checked against a certificate fetched from
+`sns.<region>.amazonaws.com`; it confirms the SNS subscription itself after the same checks. With the
+variable unset it answers 503. It answers 5xx when it cannot save a report, and SNS retries a few
+times (by default 3, 20 seconds apart) before dropping it.
+
+### Set up (once per environment that sends email)
+
+Do these in order, in **Canada (Central) `ca-central-1`** (or the region in `SES_REGION`). Production
+and staging never share a topic or a configuration set. Names below are production's.
+
+1. **Database and code.** Apply migration 22 ([../release.md](../release.md)) and deploy the api.
+2. **SNS topic.** SNS -> Topics -> Create topic -> **Standard**, name `ses-events-production`, keep
+   the defaults (no encryption; an encrypted topic also needs SES allowed on the key). Copy its ARN.
+   Recommended, in CloudShell, to sign with SHA-256 (the api accepts either):
+
+   ```bash
+   aws sns set-topic-attributes --region ca-central-1 --topic-arn <TOPIC_ARN> --attribute-name SignatureVersion --attribute-value 2
+   ```
+3. **Railway** (the api service): set `SES_EVENTS_TOPIC_ARN` to that ARN. Wait for the redeploy.
+4. **Subscription.** SNS -> Subscriptions -> Create subscription: the topic, protocol **HTTPS**,
+   endpoint `https://api.clinicallyanchored.ai/webhooks/ses-events`, **Enable raw message delivery
+   unchecked** (raw messages are unsigned and are refused). Within a minute it shows **Confirmed**. If
+   it stays Pending, look at the Railway log, fix, then select it -> **Request confirmation**.
+5. **Configuration set.** SES -> Configuration sets -> Create set, name
+   `clinically-anchored-production`, defaults. Open it -> Event destinations -> **Add destination**:
+   event types **Deliveries**, **Hard bounces** and **Complaints** only; destination **Amazon SNS**,
+   the topic above. Do **not** select Opens or Clicks: click tracking rewrites the links in the invite.
+6. **IAM, before the next step.** In the api user's send policy (step 3 of
+   [Set up SES](#set-up-ses-once)), make `Resource` a list and add the configuration set:
+
+   ```json
+   "Resource": [
+     "arn:aws:ses:ca-central-1:<ACCOUNT_ID>:identity/clinicallyanchored.ai",
+     "arn:aws:ses:ca-central-1:<ACCOUNT_ID>:configuration-set/clinically-anchored-production"
+   ]
+   ```
+7. **Railway:** set `SES_CONFIGURATION_SET=clinically-anchored-production`. Done before step 6, every
+   send fails (the outbox row is `failed` with `AccessDeniedException`).
+8. **Check** with AWS's mailbox simulator, which sends nothing to a person. From `apps/api`:
+
+   ```bash
+   railway run uv run python -m clinically_anchored_api.core.mailer --to bounce@simulator.amazonses.com
+   ```
+
+   Also try `success@` and `complaint@simulator.amazonses.com`. The smoke test writes no outbox row,
+   so look in the database (or the Railway log, which names a bounce or complaint):
+
+   ```sql
+   select outcome, bounce_type, occurred_at from email_delivery_events order by received_at desc limit 5;
+   ```
+
+**To turn it off**, delete `SES_CONFIGURATION_SET`: email sends as before and the card says "sent".
 
 ## Using another region (temporary)
 

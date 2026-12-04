@@ -26,11 +26,18 @@ def fake(monkeypatch):
     return f
 
 
-def invite_row(fake, status, error):
+def invite_row(fake, status, error, message_id=None):
     fake.tables["email_outbox"].append({
         "id": "mail-1", "clinic_id": CLINIC_A, "patient_id": PATIENT_A, "template": "invite",
         "recipient": "old-address@mail.org", "status": status, "error": error,
-        "rendered_text": "the body", "created_at": AT,
+        "rendered_text": "the body", "created_at": AT, "provider_message_id": message_id,
+    })
+
+
+def report(fake, message_id, outcome, at, bounce_type=None):
+    fake.tables.setdefault("email_delivery_events", []).append({
+        "provider_message_id": message_id, "outcome": outcome, "occurred_at": at,
+        "bounce_type": bounce_type,
     })
 
 
@@ -47,4 +54,40 @@ def last_invite(fake):
 def test_the_latest_invite_carries_its_error_code_and_nothing_else(fake, status, error):
     invite_row(fake, status, error)
     # Exactly these keys: no address, no body.
-    assert last_invite(fake) == {"status": status, "at": AT, "error_code": error}
+    assert last_invite(fake) == {"status": status, "at": AT, "error_code": error,
+                                 "delivery": None, "delivery_at": None}
+
+
+LATER = "2026-10-01T12:05:00+00:00"
+
+
+@pytest.mark.parametrize(("outcome", "bounce_type", "delivery"), [
+    ("delivered", None, "delivered"), ("bounced", "Permanent", "bounced"),
+    ("bounced", "Transient", "bounced_temporary"), ("complained", None, "complained"),
+])
+def test_a_report_for_the_latest_invite_is_shown(fake, outcome, bounce_type, delivery):
+    invite_row(fake, "sent", None, "ses-new")
+    report(fake, "ses-new", outcome, LATER, bounce_type)
+    assert last_invite(fake) == {"status": "sent", "at": AT, "error_code": None,
+                                 "delivery": delivery, "delivery_at": LATER}
+
+
+def test_another_emails_report_is_not_borrowed(fake):
+    invite_row(fake, "sent", None, "ses-new")
+    report(fake, "ses-old", "bounced", LATER, "Permanent")  # the invite sent before this one
+    assert last_invite(fake)["delivery"] is None
+
+
+def test_the_account_still_opens_when_reports_cannot_be_read(fake, monkeypatch, caplog):
+    """As before migration 22 is applied: the table isn't there."""
+    invite_row(fake, "sent", None, "ses-new")
+    table = fake.table
+
+    def missing(name):
+        if name == "email_delivery_events":
+            raise RuntimeError('relation "email_delivery_events" does not exist')
+        return table(name)
+
+    monkeypatch.setattr(fake, "table", missing)
+    assert last_invite(fake)["status"] == "sent" and last_invite(fake)["delivery"] is None
+    assert "could not read email delivery reports" in caplog.text

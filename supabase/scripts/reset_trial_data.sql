@@ -4,6 +4,7 @@
 --
 --   Wiped:  message_drafts, thread_summaries, patient_briefs, care_provider_summaries,
 --           care_provider_summary_edits, touchpoints, consents, extension_requests, email_outbox,
+--           email_delivery_events,
 --           patient_sign_in_links, patient_accounts, patient_acceptances, messages, check_ins, episodes, patients,
 --           audit_log
 --   Kept:   clinics, clinic_members, procedures, message_schedules, app_settings, auth.users (patients' Auth
@@ -39,7 +40,8 @@ do $$
 declare
   wipe text[] := array['message_drafts', 'thread_summaries', 'patient_briefs',
                        'care_provider_summaries', 'care_provider_summary_edits', 'touchpoints',
-                       'extension_requests', 'email_outbox', 'patient_sign_in_links',
+                       'extension_requests', 'email_outbox', 'email_delivery_events',
+                       'patient_sign_in_links',
                        'patient_accounts', 'patient_acceptances',
                        'consents', 'messages', 'check_ins', 'episodes', 'patients', 'audit_log'];
   keep text[] := array['clinics', 'clinic_members', 'procedures', 'message_schedules',

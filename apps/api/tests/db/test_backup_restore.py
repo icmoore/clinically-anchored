@@ -32,7 +32,8 @@ RESTORE_SH = SCRIPTS / "restore_trial_data.sh"
 RESET_SH = SCRIPTS / "reset_trial_data.sh"
 RESET_SQL = SCRIPTS / "reset_trial_data.sql"
 TABLES = ["message_drafts", "thread_summaries", "patient_briefs", "care_provider_summaries",
-          "care_provider_summary_edits", "touchpoints", "consents", "extension_requests", "email_outbox", "patient_accounts", "patient_sign_in_links", "patient_acceptances",
+          "care_provider_summary_edits", "touchpoints", "consents", "extension_requests", "email_outbox", "email_delivery_events",
+          "patient_accounts", "patient_sign_in_links", "patient_acceptances",
           "messages",
           "check_ins",
           "episodes", "patients", "audit_log"]
@@ -134,6 +135,11 @@ def populate(conn):
             "rendered_subject, rendered_text, rendered_html) values "
             "(%s, %s, 'pat@example.org', 'sign_in_code', 'demo', 's', 't', '<p>t</p>')",
             (w.clinic_a, w.patient_a),
+        )
+    if conn.execute("select to_regclass('email_delivery_events') as t").fetchone()["t"]:  # 22
+        conn.execute(
+            "insert into email_delivery_events (provider_message_id, outcome, bounce_type, "
+            "occurred_at) values ('m-1', 'bounced', 'Permanent', now())"
         )
     if conn.execute("select to_regclass('patient_accounts') as t").fetchone()["t"]:  # 18
         pu = conn.execute("insert into auth.users (email) values ('acct@example.org') returning id"

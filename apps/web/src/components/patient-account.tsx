@@ -15,7 +15,7 @@ import {
   turnOffAccess,
 } from "@/lib/clinician-api";
 import { clock } from "@/lib/format";
-import { inviteLineText } from "@/lib/invite-line";
+import { inviteLineIsProblem, inviteLineText, inviteLineTime } from "@/lib/invite-line";
 import { usePolling } from "@/lib/use-polling";
 import { danger, primary, secondary } from "./buttons";
 import { Section } from "./section";
@@ -256,10 +256,9 @@ function StatusLine({ account }: { account: Account }) {
 }
 
 function InviteLine({ invite }: { invite: NonNullable<Account["last_invite_email"]> }) {
-  const bad = invite.status === "failed" || invite.status === "refused";
   return (
-    <p className={`mt-1 text-xs ${bad ? "text-flag-text" : "text-muted"}`}>
-      {inviteLineText(invite, clock(invite.at))}
+    <p className={`mt-1 text-xs ${inviteLineIsProblem(invite) ? "text-flag-text" : "text-muted"}`}>
+      {inviteLineText(invite, clock(inviteLineTime(invite)))}
     </p>
   );
 }

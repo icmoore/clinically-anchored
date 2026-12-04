@@ -429,6 +429,11 @@ class InviteEmailOut(BaseModel):
     # Why it failed or was refused: the outbox's short code ('ses_not_configured',
     # 'MessageRejected'...). Never a provider message, an address or a body.
     error_code: str | None = None
+    # What SES reported after accepting a 'sent' email (core/delivery.py): 'delivered', 'bounced'
+    # (the address did not accept it), 'bounced_temporary' or 'complained' (marked as spam), and
+    # when. None: no report (yet, or reports are not set up here).
+    delivery: Literal["delivered", "bounced", "bounced_temporary", "complained"] | None = None
+    delivery_at: str | None = None
 
 
 class FallbackLinkInfo(BaseModel):

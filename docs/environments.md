@@ -219,6 +219,7 @@ GitHub repo, with **Root Directory** `/apps/api` (as production) and its deploy 
 | `TRUSTED_PROXY_HOPS` | `1` |
 | `BEDROCK_MODEL_ID`, AWS credentials | AI on (below) |
 | `SES_FROM_ADDRESS` | **leave unset**: no real email from staging |
+| `SES_CONFIGURATION_SET`, `SES_EVENTS_TOPIC_ARN` | unset while staging sends nothing. If it ever sends, give it its **own** configuration set and SNS topic ([api/email.md](api/email.md#delivery-bounces-and-complaints)) |
 
 Then Settings -> Networking -> Custom Domain: `api-staging.clinicallyanchored.ai` (Cloudflare, D).
 
@@ -326,7 +327,8 @@ Vercel preview URL: its calls to the staging api must not fail CORS. `scripts/re
 **Railway (production api).** `ENVIRONMENT=production` and `APP_ENV=production` (the pair: a
 production `APP_ENV` is refused alongside `ENVIRONMENT=development`), `SUPABASE_URL`,
 `SUPABASE_SERVICE_ROLE_KEY` (the secret key), `SUPABASE_ANON_KEY`, `AUDIT_SIGNING_KEY`,
-`AUDIT_KEY_ID`, `ALLOWED_ORIGINS`, `WEB_BASE_URL`, `SES_FROM_ADDRESS`, `SEND_EMAIL_HOOK_SECRET`,
+`AUDIT_KEY_ID`, `ALLOWED_ORIGINS`, `WEB_BASE_URL`, `SES_FROM_ADDRESS`, `SES_CONFIGURATION_SET` and
+`SES_EVENTS_TOPIC_ARN` (delivery reports), `SEND_EMAIL_HOOK_SECRET`,
 `TRUSTED_PROXY_HOPS=1`, AWS credentials. Details: [api/email.md](api/email.md),
 [domain-switch.md](domain-switch.md).
 
@@ -565,6 +567,7 @@ insert into guards values
   ('care_provider_summaries', 'care_provider_summaries_guard'), ('patient_briefs', 'patient_briefs_guard'),
   ('thread_summaries', 'thread_summaries_guard'), ('extension_requests', 'extension_requests_guard'),
   ('email_outbox', 'email_outbox_guard'), ('message_drafts', 'message_drafts_guard'),
+  ('email_delivery_events', 'email_delivery_events_guard'),
   ('patient_acceptances', 'patient_acceptances_append_only');
 do $$ declare g record; begin
   for g in select * from guards loop execute format('alter table %I disable trigger %I', g.tbl, g.trg); end loop;
@@ -578,6 +581,8 @@ delete from care_provider_summaries where patient_id = :'pid';
 delete from patient_briefs where patient_id = :'pid';
 delete from thread_summaries where patient_id = :'pid';
 delete from extension_requests where patient_id = :'pid';
+delete from email_delivery_events where provider_message_id in
+  (select provider_message_id from email_outbox where patient_id = :'pid');
 delete from email_outbox where patient_id = :'pid';
 delete from patient_acceptances where patient_id = :'pid';
 delete from message_drafts where patient_id = :'pid';

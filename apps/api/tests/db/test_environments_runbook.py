@@ -201,6 +201,16 @@ def smoke_patient(c, w, *, name="TEST – do not treat", account=False):
             "(%s, %s, 'pat@example.org', 'invite', 'demo', 's', 't', '<p>t</p>')",
             (w.clinic_a, pid),
         )
+        c.execute(
+            "insert into email_outbox (clinic_id, patient_id, recipient, template, status, "
+            "provider_message_id, sent_at) values "
+            "(%s, %s, 'pat@example.org', 'invite', 'sent', %s, now())",
+            (w.clinic_a, pid, f"m-{pid}"),
+        )
+        c.execute(
+            "insert into email_delivery_events (provider_message_id, outcome, occurred_at) "
+            "values (%s, 'delivered', now())", (f"m-{pid}",),
+        )
     c.execute(
         "insert into audit_log (clinic_id, event_type, payload_hash, prev_hash, row_hash, "
         "signature, key_id) values (%s, 'patient.created', %s, %s, %s, 's', 'dev-1')",
@@ -239,6 +249,9 @@ def test_the_smoke_test_patient_is_removed_and_nobody_else(db, tmp_path, account
     assert "DELETE 1" in out
     assert all(n == 0 for n in counts(c, pid).values())
     assert counts(c, other)["patients"] == 1 and counts(c, other)["messages"] >= 1
+    reports = {r["provider_message_id"] for r in c.execute(
+        "select provider_message_id from email_delivery_events")}
+    assert f"m-{pid}" not in reports
     if account:
         assert user not in {r["id"] for r in c.execute("select id from auth.users")}
     # The audit log is append-only: nothing was removed from it.
