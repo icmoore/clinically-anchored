@@ -25,7 +25,7 @@ from datetime import timedelta
 from fastapi import APIRouter, Depends, HTTPException
 
 from clinically_anchored_api.api.messages import _require_patient_in_clinic
-from clinically_anchored_api.core import clock, gotrue, legal, mailer, patient_auth
+from clinically_anchored_api.core import clock, delivery, gotrue, legal, mailer, patient_auth
 from clinically_anchored_api.core.auth import ClinicMember, require_clinic_member
 from clinically_anchored_api.core.config import get_settings
 from clinically_anchored_api.core.db import get_supabase
@@ -80,14 +80,28 @@ def _acceptance(supabase, clinic_id: str, patient_id: str) -> AcceptanceOut | No
     )
 
 
-def _out(supabase, patient: dict, account: dict | None) -> AccountOut:
-    if account is None:
-        return AccountOut(status="none", email=patient["email"])
-    invite = (
-        supabase.table("email_outbox").select("status, created_at, error")
+def _invite_email(supabase, account: dict) -> InviteEmailOut | None:
+    """The newest invite email: the outbox's status, and what SES reported about it since."""
+    rows = (
+        supabase.table("email_outbox").select("status, created_at, error, provider_message_id")
         .eq("clinic_id", account["clinic_id"]).eq("patient_id", account["patient_id"])
         .eq("template", INVITE).order("created_at", desc=True).limit(1).execute().data
     )
+    if not rows:
+        return None
+    report = delivery.for_message(supabase, rows[0].get("provider_message_id"))
+    return InviteEmailOut(
+        status=rows[0]["status"],
+        at=rows[0]["created_at"],
+        error_code=rows[0].get("error"),
+        delivery=report[0] if report else None,
+        delivery_at=report[1] if report else None,
+    )
+
+
+def _out(supabase, patient: dict, account: dict | None) -> AccountOut:
+    if account is None:
+        return AccountOut(status="none", email=patient["email"])
     link = (
         supabase.table("patient_sign_in_links")
         .select("issued_at, expires_at, used_at, revoked_at").eq("account_id", account["id"])
@@ -101,14 +115,7 @@ def _out(supabase, patient: dict, account: dict | None) -> AccountOut:
         turned_off_at=account["turned_off_at"],
         locked_at=account["locked_at"],
         last_sign_in_at=account["last_sign_in_at"],
-        last_invite_email=(
-            InviteEmailOut(
-                status=invite[0]["status"],
-                at=invite[0]["created_at"],
-                error_code=invite[0].get("error"),
-            )
-            if invite else None
-        ),
+        last_invite_email=_invite_email(supabase, account),
         fallback_link=FallbackLinkInfo(**link[0]) if link else None,
         acceptance=_acceptance(supabase, account["clinic_id"], account["patient_id"]),
     )

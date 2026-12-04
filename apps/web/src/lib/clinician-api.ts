@@ -370,6 +370,10 @@ export interface InviteEmail {
   at: string;
   /** Why it failed or was refused: a short code only. Null otherwise. */
   error_code: string | null;
+  /** What Amazon SES reported after accepting a `sent` email: delivered, bounced (the address did
+   *  not accept it), bounced_temporary, or complained (marked as spam). Null: no report. */
+  delivery: "delivered" | "bounced" | "bounced_temporary" | "complained" | null;
+  delivery_at: string | null;
 }
 export interface FallbackLinkInfo {
   issued_at: string;

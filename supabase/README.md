@@ -35,7 +35,7 @@ npx supabase migration new <name>
 ## Resetting trial data
 
 `scripts/reset_trial_data.sh` wipes every clinic's patients, check-ins, messages, drafts, saved AI
-summaries, touchpoints, consents, acceptance records (`patient_acceptances`), sent-email records (`email_outbox`), episodes and audit log, and keeps clinics, memberships, procedures,
+summaries, touchpoints, consents, acceptance records (`patient_acceptances`), sent-email records (`email_outbox`) and their delivery reports (`email_delivery_events`), episodes and audit log, and keeps clinics, memberships, procedures,
 message schedules and Supabase Auth users. A person runs it, on purpose (it refuses in CI and
 without a terminal; there is no `--yes`). It refuses on a database whose `app_settings` row says `production` (migration 21), and so do the restore script and the seed; run it against the staging project.
 

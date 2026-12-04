@@ -168,6 +168,10 @@ def test_execute_after_migration_9_wipes_episodes_too_and_frees_the_schedule(db)
         "values (%s, %s, 'pat@example.org', 'invite', 'queued')",
         (w.clinic_a, w.patient_a),
     )
+    c.execute(  # migration 22
+        "insert into email_delivery_events (provider_message_id, outcome, occurred_at) "
+        "values ('m-1', 'delivered', now())"
+    )
     conn = c  # migration 18
     pu = conn.execute("insert into auth.users (email) values ('acct@example.org') returning id"
                       ).fetchone()["id"]
@@ -195,7 +199,7 @@ def test_execute_after_migration_9_wipes_episodes_too_and_frees_the_schedule(db)
     emptied = WIPED + [
         "episodes", "thread_summaries", "patient_briefs", "care_provider_summaries",
         "care_provider_summary_edits", "extension_requests", "email_outbox",
-        "patient_accounts", "patient_sign_in_links", "patient_acceptances",
+        "email_delivery_events", "patient_accounts", "patient_sign_in_links", "patient_acceptances",
     ]
     assert all(count(c, t) == 0 for t in emptied)
     assert count(c, "clinics") >= 2 and count(c, "procedures") >= 2 and count(c, "clinic_members") == 2

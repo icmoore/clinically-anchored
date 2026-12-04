@@ -24,6 +24,7 @@ from clinically_anchored_api.api import (
     patient_first_sign_in,
     procedures,
     queue,
+    ses_events,
     summaries,
     touchpoints,
 )
@@ -67,6 +68,7 @@ app.include_router(check_ins.router)
 app.include_router(messages.router)
 app.include_router(consents.router)
 app.include_router(demo_inbox.router)
+app.include_router(ses_events.router)
 app.include_router(drafts.router)
 app.include_router(queue.router)
 app.include_router(summaries.router)

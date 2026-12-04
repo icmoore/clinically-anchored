@@ -412,6 +412,12 @@ Built (on `main`):
   patient under a real address for an SES test. Every migration now has a real-Postgres test
   (`tests/db/test_migrations.py` names which module covers which).
 
+- **Email delivery reports** (`api/ses_events.py`, `core/sns.py`, `core/delivery.py`, migration 22;
+  setup in [email.md](email.md#delivery-bounces-and-complaints)). `POST /webhooks/ses-events` takes
+  SES's delivered / bounced / complained reports from one SNS topic (signature and topic checked),
+  keeps message id, outcome, time and bounce or complaint type in `email_delivery_events`, and the
+  patient account's `last_invite_email` gains `delivery` and `delivery_at`.
+
 Not built: auto-refreshing ("rolling") summaries -- by decision, summaries are on demand only --
 and storing summaries (see above).
 Tests and lint (`pytest`, `ruff`) run in CI.

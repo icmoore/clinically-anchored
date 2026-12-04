@@ -74,6 +74,9 @@ class Settings(BaseSettings):
     ses_from_address: str = ""
     ses_from_name: str = ""
     ses_configuration_set: str = ""
+    # The SNS topic that configuration set publishes delivery reports to (api/ses_events.py).
+    # Only reports signed by SNS for exactly this topic are accepted; unset, the route answers 503.
+    ses_events_topic_arn: str = ""
 
     # Patient accounts: passwordless email sign-in (core/patient_auth.py, api/patient_auth.py).
     # The anon key is the public one the web app already has; the api uses it only to exchange a
